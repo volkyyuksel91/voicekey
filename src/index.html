@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VoiceKey</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="app">
+  <header class="header">
+    <h1>VoiceKey</h1>
+    <span id="status-pill" class="pill pill-loading" role="status" aria-live="polite">
+      <span class="dot"></span><span id="status-text">Loading model…</span>
+    </span>
+  </header>
+
+  <div id="a11y-banner" class="banner" hidden>
+    <span class="banner-text">VoiceKey needs Accessibility permission to paste text</span>
+    <span class="banner-actions">
+      <button id="a11y-grant" type="button">Grant…</button>
+      <button id="a11y-recheck" type="button">Re-check</button>
+    </span>
+  </div>
+
+  <section class="card">
+    <div class="field">
+      <label class="label" for="hotkey-btn">Hotkey</label>
+      <div class="row">
+        <div id="hotkey-display" class="hotkey-display" aria-live="polite"></div>
+        <button id="hotkey-btn" type="button">Change</button>
+      </div>
+      <p class="hint">Tip: a foot pedal or macro button set to F13–F24 works great.</p>
+      <p id="hotkey-error" class="error" hidden></p>
+    </div>
+
+    <div class="field">
+      <span class="label" id="lang-label">Language</span>
+      <div class="segmented" role="radiogroup" aria-labelledby="lang-label" id="language">
+        <button type="button" role="radio" data-value="auto">Auto (Dutch + English)</button>
+        <button type="button" role="radio" data-value="nl">Dutch</button>
+        <button type="button" role="radio" data-value="en">English</button>
+      </div>
+      <p id="language-error" class="error" hidden></p>
+    </div>
+
+    <div class="field">
+      <label class="label" for="model">Model</label>
+      <div class="row">
+        <select id="model"></select>
+        <button id="import-btn" type="button">Import model…</button>
+      </div>
+      <p class="hint">Larger models are more accurate but slower.</p>
+      <p id="model-error" class="error" hidden></p>
+    </div>
+
+    <div class="field">
+      <label class="label" for="mic">Microphone</label>
+      <select id="mic"></select>
+      <p id="mic-error" class="error" hidden></p>
+    </div>
+
+    <div class="field checks">
+      <label class="check"><input type="checkbox" id="auto_paste"><span>Paste text automatically</span></label>
+      <label class="check"><input type="checkbox" id="restore_clipboard"><span>Restore clipboard after pasting</span></label>
+      <p id="paste-error" class="error" hidden></p>
+    </div>
+  </section>
+
+  <section class="card transcript">
+    <div class="row between">
+      <span class="label">Last transcript</span>
+      <button id="copy-btn" type="button" disabled>Copy</button>
+    </div>
+    <div id="transcript-text" class="transcript-text empty">Hold your hotkey and speak.</div>
+    <div id="transcript-meta" class="meta" hidden></div>
+  </section>
+
+  <footer class="footer">Runs fully offline. Nothing leaves this computer.</footer>
+</main>
+<script src="main.js"></script>
+</body>
+</html>

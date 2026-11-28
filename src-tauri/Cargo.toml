@@ -1,0 +1,33 @@
+[package]
+name = "voicekey"
+version = "0.1.0"
+description = "Offline push-to-talk dictation"
+edition = "2021"
+
+[lib]
+name = "voicekey_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+cpal = "0.18"
+arboard = "3"
+enigo = "0.6"
+whisper-rs = "0.16"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+whisper-rs = { version = "0.16", features = ["metal"] }
+macos-accessibility-client = "0.0.2"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true
