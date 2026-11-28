@@ -78,7 +78,17 @@ jobs:
       - name: Set LIBCLANG_PATH (Windows)
         if: matrix.libclang_path != ''
         shell: bash
-        run: echo "LIBCLANG_PATH=${{ matrix.libclang_path }}" >> "$GITHUB_ENV"
+        run: |
+          echo "LIBCLANG_PATH=${{ matrix.libclang_path }}" >> "$GITHUB_ENV"
+          # Short build dir: the Vulkan shader build otherwise exceeds Windows' 260-char path limit.
+          echo "CARGO_TARGET_DIR=C:\\t" >> "$GITHUB_ENV"
+          # Fixed CPU features instead of "whatever the build machine has", so the
+          # app is fast (AVX2) and runs on any PC from the last ~10 years.
+          echo "GGML_NATIVE=OFF" >> "$GITHUB_ENV"
+          echo "GGML_AVX=ON" >> "$GITHUB_ENV"
+          echo "GGML_AVX2=ON" >> "$GITHUB_ENV"
+          echo "GGML_FMA=ON" >> "$GITHUB_ENV"
+          echo "GGML_F16C=ON" >> "$GITHUB_ENV"
 
       - uses: tauri-apps/tauri-action@v0
         env:
