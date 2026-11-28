@@ -17,6 +17,8 @@ pub struct Settings {
     pub mic: Option<String>,
     pub auto_paste: bool,
     pub restore_clipboard: bool,
+    /// Quicker transcription at the cost of occasional repeated/invented words.
+    pub fast_mode: bool,
 }
 
 impl Default for Settings {
@@ -28,6 +30,7 @@ impl Default for Settings {
             mic: None,
             auto_paste: true,
             restore_clipboard: true,
+            fast_mode: false,
         }
     }
 }

@@ -243,16 +243,16 @@ fn on_release(app: &AppHandle) {
     let app = app.clone();
     thread::spawn(move || {
         let state = app.state::<AppState>();
-        let (language, auto_paste, restore_clipboard) = {
+        let (language, auto_paste, restore_clipboard, fast) = {
             let s = state.settings.lock().unwrap();
-            (s.language.clone(), s.auto_paste, s.restore_clipboard)
+            (s.language.clone(), s.auto_paste, s.restore_clipboard, s.fast_mode)
         };
 
         let started = Instant::now();
         let result = {
             let guard = state.engine.lock().unwrap();
             match guard.as_ref() {
-                Some(engine) => engine.transcribe(&samples, &language),
+                Some(engine) => engine.transcribe(&samples, &language, fast),
                 None => Err("The speech model is not loaded yet.".to_string()),
             }
         };
@@ -275,6 +275,13 @@ fn on_release(app: &AppHandle) {
             }
             Ok(_) => {} // nothing was said
             Err(e) => error = Some(e),
+        }
+
+        // Cheap housekeeping after the text has been delivered.
+        if let Ok(guard) = state.engine.lock() {
+            if let Some(engine) = guard.as_ref() {
+                engine.reprime();
+            }
         }
 
         {

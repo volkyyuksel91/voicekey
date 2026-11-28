@@ -83,7 +83,20 @@ impl Engine {
     }
 
     /// `language` is "auto" (pick between Dutch and English), "nl" or "en".
-    pub fn transcribe(&self, audio: &[f32], language: &str) -> Result<Transcript, String> {
+    /// Resets the encoder window to a small size so the next language
+    /// detection only looks at the first few seconds (cheap). Call after a
+    /// transcription has been delivered.
+    pub fn reprime(&self) {
+        if let Ok(mut state) = self.state.lock() {
+            let silence = vec![0.0f32; TARGET_RATE as usize + TARGET_RATE as usize / 5];
+            let _ = state.full(base_params(threads(), "en", MIN_AUDIO_CTX), &silence);
+        }
+    }
+
+    /// `fast` shrinks the encoder window to the clip length: several times
+    /// quicker, but Whisper is then more likely to repeat or invent words.
+    pub fn transcribe(&self, audio: &[f32], language: &str, fast: bool) -> Result<Transcript, String> {
+        let audio = trim_trailing_silence(audio);
         let empty = |lang: &str| Transcript {
             text: String::new(),
             language: lang.to_string(),
@@ -134,7 +147,8 @@ impl Engine {
             }
         };
 
-        let params = base_params(n_threads, lang, audio_ctx_for(samples.len()));
+        let audio_ctx = if fast { audio_ctx_for(samples.len()) } else { 0 };
+        let params = base_params(n_threads, lang, audio_ctx);
 
         state.full(params, &samples).map_err(|e| e.to_string())?;
 
@@ -165,4 +179,26 @@ fn clean(raw: &str) -> String {
         }
     }
     out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Drops silence after the last spoken sound (keeping a short tail). Whisper
+/// tends to "continue the sentence" when a clip ends in silence.
+fn trim_trailing_silence(audio: &[f32]) -> &[f32] {
+    let frame = TARGET_RATE as usize / 50; // 20 ms
+    if audio.len() < frame * 10 {
+        return audio;
+    }
+    let rms: Vec<f32> = audio
+        .chunks(frame)
+        .map(|c| (c.iter().map(|s| s * s).sum::<f32>() / c.len() as f32).sqrt())
+        .collect();
+    let peak = rms.iter().cloned().fold(0.0f32, f32::max);
+    let threshold = (peak * 0.06).max(0.003);
+    match rms.iter().rposition(|&r| r > threshold) {
+        Some(last) => {
+            let end = ((last + 1) * frame + TARGET_RATE as usize * 3 / 10).min(audio.len());
+            &audio[..end]
+        }
+        None => audio,
+    }
 }
