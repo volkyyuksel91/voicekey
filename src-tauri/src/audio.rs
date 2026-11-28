@@ -2,16 +2,24 @@
 //! dedicated thread owns the stream and is driven through a channel.
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use std::sync::{
-    mpsc::{channel, Sender},
-    Arc, Mutex,
+use std::{
+    collections::VecDeque,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc::{channel, Sender},
+        Arc, Mutex,
+    },
 };
 
 pub const TARGET_RATE: u32 = 16_000;
 /// Safety cap so a stuck key can't eat all memory (10 minutes of mono audio).
 const MAX_SECONDS: usize = 600;
+/// Audio kept from just before the key press while standing by.
+const PRE_ROLL_MS: usize = 400;
 
 enum Cmd {
+    /// Keep the microphone open between dictations (or not).
+    Standby(Option<String>, bool),
     Start(Option<String>, Sender<Result<(), String>>),
     Stop(Sender<Vec<f32>>),
 }
@@ -21,10 +29,21 @@ pub struct Recorder {
     tx: Sender<Cmd>,
 }
 
+/// Audio shared with the stream callback.
+#[derive(Default)]
+struct Shared {
+    recording: bool,
+    /// The last moments before the key was pressed (only while standing by).
+    pre: VecDeque<f32>,
+    rec: Vec<f32>,
+}
+
 struct Active {
     _stream: cpal::Stream,
-    buf: Arc<Mutex<Vec<f32>>>,
+    shared: Arc<Mutex<Shared>>,
+    dead: Arc<AtomicBool>,
     rate: u32,
+    device: Option<String>,
 }
 
 impl Recorder {
@@ -34,24 +53,55 @@ impl Recorder {
             .name("voicekey-audio".into())
             .spawn(move || {
                 let mut active: Option<Active> = None;
+                let mut keep_ready = false;
                 for cmd in rx {
                     match cmd {
-                        Cmd::Start(device, reply) => {
+                        Cmd::Standby(device, on) => {
+                            keep_ready = on;
+                            let recording = active
+                                .as_ref()
+                                .map(|a| a.shared.lock().unwrap().recording)
+                                .unwrap_or(false);
+                            if recording {
+                                continue;
+                            }
                             active = None;
-                            let res = open(device).map(|a| active = Some(a));
+                            if on {
+                                active = open(device).ok();
+                            }
+                        }
+                        Cmd::Start(device, reply) => {
+                            let usable = active.as_ref().is_some_and(|a| {
+                                a.device == device && !a.dead.load(Ordering::SeqCst)
+                            });
+                            let res = if usable {
+                                Ok(())
+                            } else {
+                                active = None;
+                                open(device).map(|a| active = Some(a))
+                            };
+                            if let Some(a) = &active {
+                                let mut sh = a.shared.lock().unwrap();
+                                sh.rec = sh.pre.drain(..).collect();
+                                sh.recording = true;
+                            }
                             let _ = reply.send(res);
                         }
                         Cmd::Stop(reply) => {
-                            let out = match active.take() {
+                            let out = match &active {
                                 Some(a) => {
-                                    let rate = a.rate;
-                                    let buf = a.buf.clone();
-                                    drop(a); // stops the stream
-                                    let samples = std::mem::take(&mut *buf.lock().unwrap());
-                                    resample(&samples, rate, TARGET_RATE)
+                                    let samples = {
+                                        let mut sh = a.shared.lock().unwrap();
+                                        sh.recording = false;
+                                        std::mem::take(&mut sh.rec)
+                                    };
+                                    resample(&samples, a.rate, TARGET_RATE)
                                 }
                                 None => Vec::new(),
                             };
+                            if !keep_ready {
+                                active = None; // closes the microphone
+                            }
                             let _ = reply.send(out);
                         }
                     }
@@ -59,6 +109,12 @@ impl Recorder {
             })
             .expect("failed to start audio thread");
         Self { tx }
+    }
+
+    /// With `on`, the microphone stays open so recording starts instantly
+    /// (and includes the split second before the key press).
+    pub fn standby(&self, device: Option<String>, on: bool) {
+        let _ = self.tx.send(Cmd::Standby(device, on));
     }
 
     pub fn start(&self, device: Option<String>) -> Result<(), String> {
@@ -96,6 +152,7 @@ pub fn list_input_devices() -> Vec<String> {
 fn open(device: Option<String>) -> Result<Active, String> {
     let host = cpal::default_host();
     let dev = device
+        .clone()
         .and_then(|wanted| {
             host.input_devices()
                 .ok()?
@@ -112,26 +169,40 @@ fn open(device: Option<String>) -> Result<Active, String> {
     let format = supported.sample_format();
     let config = supported.config();
 
-    let buf = Arc::new(Mutex::new(Vec::<f32>::with_capacity(rate as usize * 30)));
+    let shared = Arc::new(Mutex::new(Shared::default()));
+    let dead = Arc::new(AtomicBool::new(false));
     let max_len = rate as usize * MAX_SECONDS;
-    let on_err = |e| eprintln!("audio stream error: {e}");
+    let pre_len = rate as usize * PRE_ROLL_MS / 1000;
 
     macro_rules! build {
         ($t:ty, $conv:expr) => {{
-            let buf = buf.clone();
+            let shared = shared.clone();
+            let dead = dead.clone();
             dev.build_input_stream(
                 config,
                 move |data: &[$t], _: &cpal::InputCallbackInfo| {
-                    let mut b = buf.lock().unwrap();
-                    if b.len() >= max_len {
+                    let mut sh = shared.lock().unwrap();
+                    let recording = sh.recording;
+                    if recording && sh.rec.len() >= max_len {
                         return;
                     }
                     for frame in data.chunks(channels.max(1)) {
                         let sum: f32 = frame.iter().map(|s| $conv(*s)).sum();
-                        b.push(sum / frame.len() as f32);
+                        let v = sum / frame.len() as f32;
+                        if recording {
+                            sh.rec.push(v);
+                        } else {
+                            sh.pre.push_back(v);
+                        }
+                    }
+                    while sh.pre.len() > pre_len {
+                        sh.pre.pop_front();
                     }
                 },
-                on_err,
+                move |e| {
+                    eprintln!("audio stream error: {e}");
+                    dead.store(true, Ordering::SeqCst);
+                },
                 None,
             )
         }};
@@ -152,8 +223,10 @@ fn open(device: Option<String>) -> Result<Active, String> {
 
     Ok(Active {
         _stream: stream,
-        buf,
+        shared,
+        dead,
         rate,
+        device,
     })
 }
 

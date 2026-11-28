@@ -353,6 +353,11 @@ fn save_settings(
     if settings.model != old.model {
         load_model(&app);
     }
+    if settings.mic != old.mic || settings.keep_mic_ready != old.keep_mic_ready {
+        state
+            .recorder
+            .standby(settings.mic.clone(), settings.keep_mic_ready);
+    }
     Ok(())
 }
 
@@ -487,6 +492,9 @@ pub fn run() {
                 .build(app)?;
 
             load_model(&handle);
+            app.state::<AppState>()
+                .recorder
+                .standby(settings.mic.clone(), settings.keep_mic_ready);
 
             if let Err(e) = app.global_shortcut().register(settings.hotkey.as_str()) {
                 set_status(

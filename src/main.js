@@ -11,7 +11,7 @@
     listen = window.__TAURI__.event.listen;
   } else {
     const mock = {
-      settings: { hotkey: 'Control+Shift+Space', language: 'auto', model: 'ggml-base.bin', mic: null, auto_paste: true, restore_clipboard: true, fast_mode: false },
+      settings: { hotkey: 'Control+Shift+Space', language: 'auto', model: 'ggml-base.bin', mic: null, auto_paste: true, restore_clipboard: true, fast_mode: false, keep_mic_ready: true },
       models: [
         { file: 'ggml-base.bin', label: 'Base (multilingual)', bundled: true },
         { file: 'ggml-large-v3-turbo.bin', label: 'Large v3 Turbo', bundled: false },
@@ -163,6 +163,7 @@
     $('restore_clipboard').checked = !!s.restore_clipboard;
     $('restore_clipboard').disabled = !s.auto_paste;
     $('fast_mode').checked = !!s.fast_mode;
+    $('keep_mic_ready').checked = !!s.keep_mic_ready;
   }
 
   // Save a partial change; on failure revert to last good value and show error.
@@ -289,6 +290,7 @@
     $('auto_paste').addEventListener('change', (e) => commit({ auto_paste: e.target.checked }, 'paste'));
     $('restore_clipboard').addEventListener('change', (e) => commit({ restore_clipboard: e.target.checked }, 'paste'));
     $('fast_mode').addEventListener('change', (e) => commit({ fast_mode: e.target.checked }, 'paste'));
+    $('keep_mic_ready').addEventListener('change', (e) => commit({ keep_mic_ready: e.target.checked }, 'paste'));
     $('import-btn').addEventListener('click', importModel);
     $('copy-btn').addEventListener('click', copyTranscript);
     $('a11y-grant').addEventListener('click', async () => {

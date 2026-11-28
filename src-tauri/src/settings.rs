@@ -19,6 +19,8 @@ pub struct Settings {
     pub restore_clipboard: bool,
     /// Quicker transcription at the cost of occasional repeated/invented words.
     pub fast_mode: bool,
+    /// Keep the microphone open so the start of a sentence is never cut off.
+    pub keep_mic_ready: bool,
 }
 
 impl Default for Settings {
@@ -31,6 +33,7 @@ impl Default for Settings {
             auto_paste: true,
             restore_clipboard: true,
             fast_mode: false,
+            keep_mic_ready: true,
         }
     }
 }
