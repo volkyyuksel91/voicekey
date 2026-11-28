@@ -1,6 +1,6 @@
 [package]
 name = "voicekey"
-version = "0.1.0"
+version = "0.1.1"
 description = "Offline push-to-talk dictation"
 edition = "2021"
 
@@ -26,6 +26,9 @@ whisper-rs = "0.16"
 [target.'cfg(target_os = "macos")'.dependencies]
 whisper-rs = { version = "0.16", features = ["metal"] }
 macos-accessibility-client = "0.0.2"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+whisper-rs = { version = "0.16", features = ["vulkan"] }
 
 [profile.release]
 opt-level = 3

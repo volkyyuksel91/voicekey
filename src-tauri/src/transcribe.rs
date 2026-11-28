@@ -1,15 +1,51 @@
 //! Local Whisper transcription (whisper.cpp). No network access anywhere.
 
-use std::path::Path;
+use std::{path::Path, sync::Mutex};
 use whisper_rs::{
     get_lang_id, FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters,
+    WhisperState,
 };
 
 use crate::audio::TARGET_RATE;
 
 pub struct Engine {
-    ctx: WhisperContext,
+    _ctx: WhisperContext,
+    /// One long-lived state: it keeps the encoder window ("audio context") of
+    /// the previous run, which also makes language detection cheap.
+    state: Mutex<WhisperState>,
     pub model_file: String,
+}
+
+/// Encoder frames per second of audio (1500 frames cover Whisper's 30 s window).
+const FRAMES_PER_SEC: f32 = 50.0;
+const MIN_AUDIO_CTX: i32 = 256;
+
+/// Whisper always encodes a full 30 s window, even for a 3 s clip. Shrinking
+/// the window to the clip length makes short dictations several times faster.
+/// Returns 0 (= full window) for long recordings.
+fn audio_ctx_for(samples: usize) -> i32 {
+    let secs = samples as f32 / TARGET_RATE as f32;
+    if secs > 24.0 {
+        return 0;
+    }
+    ((secs * FRAMES_PER_SEC).ceil() as i32 + 96).clamp(MIN_AUDIO_CTX, 1500)
+}
+
+fn base_params<'a>(n_threads: usize, lang: &'a str, audio_ctx: i32) -> FullParams<'a, 'a> {
+    let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
+    params.set_n_threads(n_threads as i32);
+    params.set_language(Some(lang));
+    params.set_audio_ctx(audio_ctx);
+    params.set_translate(false);
+    params.set_no_context(true);
+    params.set_no_timestamps(true);
+    params.set_suppress_blank(true);
+    params.set_suppress_nst(true);
+    params.set_print_special(false);
+    params.set_print_progress(false);
+    params.set_print_realtime(false);
+    params.set_print_timestamps(false);
+    params
 }
 
 pub struct Transcript {
@@ -29,8 +65,16 @@ impl Engine {
         let p = path.to_str().ok_or("Model path is not valid UTF-8")?;
         let ctx = WhisperContext::new_with_params(p, WhisperContextParameters::default())
             .map_err(|e| format!("Could not load model: {e}"))?;
+        let mut state = ctx.create_state().map_err(|e| e.to_string())?;
+
+        // Warm-up on a second of silence: initialises the GPU backend and sets a
+        // small encoder window so the first real dictation is not the slow one.
+        let silence = vec![0.0f32; TARGET_RATE as usize + TARGET_RATE as usize / 5];
+        let _ = state.full(base_params(threads(), "en", MIN_AUDIO_CTX), &silence);
+
         Ok(Self {
-            ctx,
+            _ctx: ctx,
+            state: Mutex::new(state),
             model_file: path
                 .file_name()
                 .map(|f| f.to_string_lossy().into_owned())
@@ -62,7 +106,7 @@ impl Engine {
         }
 
         let n_threads = threads();
-        let mut state = self.ctx.create_state().map_err(|e| e.to_string())?;
+        let mut state = self.state.lock().map_err(|e| e.to_string())?;
 
         let lang: &str = match language {
             "nl" => "nl",
@@ -90,17 +134,7 @@ impl Engine {
             }
         };
 
-        let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
-        params.set_n_threads(n_threads as i32);
-        params.set_language(Some(lang));
-        params.set_translate(false);
-        params.set_no_context(true);
-        params.set_suppress_blank(true);
-        params.set_suppress_nst(true);
-        params.set_print_special(false);
-        params.set_print_progress(false);
-        params.set_print_realtime(false);
-        params.set_print_timestamps(false);
+        let params = base_params(n_threads, lang, audio_ctx_for(samples.len()));
 
         state.full(params, &samples).map_err(|e| e.to_string())?;
 

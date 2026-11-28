@@ -64,6 +64,15 @@ jobs:
       - name: Install dependencies
         run: npm install
 
+      # GPU acceleration on Windows (works with Intel, AMD and Nvidia graphics).
+      - name: Install Vulkan SDK (Windows)
+        if: runner.os == 'Windows'
+        uses: jakoch/install-vulkan-sdk-action@v1
+        with:
+          install_runtime: true
+          cache: true
+          stripdown: true
+
       # bindgen needs libclang; an empty LIBCLANG_PATH breaks discovery on macOS,
       # so only set it where it is needed.
       - name: Set LIBCLANG_PATH (Windows)
