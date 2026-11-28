@@ -64,10 +64,16 @@ jobs:
       - name: Install dependencies
         run: npm install
 
+      # bindgen needs libclang; an empty LIBCLANG_PATH breaks discovery on macOS,
+      # so only set it where it is needed.
+      - name: Set LIBCLANG_PATH (Windows)
+        if: matrix.libclang_path != ''
+        shell: bash
+        run: echo "LIBCLANG_PATH=${{ matrix.libclang_path }}" >> "$GITHUB_ENV"
+
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          LIBCLANG_PATH: ${{ matrix.libclang_path }}
         with:
           tagName: v__VERSION__
           releaseName: 'VoiceKey v__VERSION__'
